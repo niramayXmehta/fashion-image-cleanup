@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VirtualWardrobe — Image Pipeline</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0f0f0f; --surface: #1a1a1a; --border: #2e2e2e;
+      --text: #e8e8e8; --muted: #666;
+      --accent: #c8ff00; --accent-dim: rgba(200,255,0,0.1);
+      --red: #ff4d4d; --red-dim: rgba(255,77,77,0.1);
+      --green: #4dff91; --radius: 10px; --mono: 'Courier New', monospace;
+    }
+    body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 14px; line-height: 1.6; min-height: 100vh; padding: 40px 20px; }
+    .container { max-width: 900px; margin: 0 auto; }
+    header { margin-bottom: 36px; }
+    header h1 { font-size: 17px; font-weight: 500; }
+    header p { color: var(--muted); font-size: 13px; margin-top: 3px; }
+
+    /* Upload */
+    .upload-zone { border: 1.5px dashed var(--border); border-radius: var(--radius); padding: 56px 40px; text-align: center; cursor: pointer; transition: border-color 0.2s, background 0.2s; position: relative; background: var(--surface); }
+    .upload-zone:hover, .upload-zone.drag-over { border-color: var(--accent); background: var(--accent-dim); }
+    .upload-zone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+    .upload-zone .up-icon { font-size: 28px; opacity: 0.4; margin-bottom: 10px; }
+    .upload-zone .up-label { color: var(--muted); font-size: 13px; }
+    .upload-zone .up-label span { color: var(--accent); }
+    .upload-zone .up-hint { color: var(--muted); font-size: 11px; margin-top: 5px; opacity: 0.6; }
+
+    /* Preview */
+    .preview-row { display: none; align-items: center; gap: 14px; margin-top: 14px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+    .preview-row.visible { display: flex; }
+    .preview-thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); flex-shrink: 0; }
+    .preview-info { flex: 1; }
+    .preview-name { font-size: 13px; }
+    .preview-size { font-size: 11px; color: var(--muted); }
+    .btn-clear { background: none; border: 1px solid var(--border); color: var(--muted); padding: 4px 10px; border-radius: 5px; cursor: pointer; font-size: 11px; }
+    .btn-clear:hover { border-color: var(--red); color: var(--red); }
+
+    /* Process btn */
+    .btn-process { display: block; width: 100%; margin-top: 14px; padding: 13px; background: var(--accent); color: #0f0f0f; font-size: 14px; font-weight: 600; border: none; border-radius: var(--radius); cursor: pointer; transition: opacity 0.15s; }
+    .btn-process:hover { opacity: 0.88; }
+    .btn-process:disabled { opacity: 0.25; cursor: not-allowed; }
+
+    /* Progress */
+    .progress-section { display: none; margin-top: 28px; }
+    .progress-section.visible { display: block; }
+    .section-label { font-size: 10px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); margin-bottom: 10px; }
+    .steps-list { display: flex; flex-direction: column; gap: 7px; }
+    .step-item { display: flex; align-items: center; gap: 12px; padding: 11px 15px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; transition: border-color 0.25s, background 0.25s; }
+    .step-item.active { border-color: var(--accent); background: var(--accent-dim); }
+    .step-item.done { opacity: 0.55; }
+    .step-item.err { border-color: var(--red); background: var(--red-dim); }
+    .step-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border); flex-shrink: 0; transition: background 0.25s; }
+    .step-item.active .step-dot { background: var(--accent); animation: pulse 1s infinite; }
+    .step-item.done .step-dot { background: var(--green); }
+    .step-item.err .step-dot { background: var(--red); }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+    .step-text { flex: 1; font-size: 13px; }
+    .step-time { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+
+    /* Error */
+    .error-banner { display: none; margin-top: 22px; padding: 16px 18px; background: var(--red-dim); border: 1px solid var(--red); border-radius: var(--radius); }
+    .error-banner.visible { display: block; }
+    .error-title { color: var(--red); font-weight: 500; margin-bottom: 3px; }
+    .error-msg { color: var(--muted); font-size: 13px; }
+    .btn-retry { margin-top: 10px; padding: 7px 14px; background: none; border: 1px solid var(--red); color: var(--red); border-radius: 6px; cursor: pointer; font-size: 12px; }
+
+    /* Result */
+    .result-section { display: none; margin-top: 28px; }
+    .result-section.visible { display: block; }
+    .divider { height: 1px; background: var(--border); margin-bottom: 24px; }
+    .result-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 580px) { .result-grid { grid-template-columns: 1fr; } }
+    .result-image-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+    .result-image-panel img { width: 100%; display: block; background: #fff; }
+    .img-footer { padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; }
+    .img-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+    .btn-download { padding: 5px 11px; background: none; border: 1px solid var(--accent); color: var(--accent); border-radius: 5px; font-size: 11px; cursor: pointer; text-decoration: none; }
+    .result-meta { display: flex; flex-direction: column; gap: 10px; }
+    .meta-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+    .meta-label { font-size: 10px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); margin-bottom: 7px; }
+    .category-badge { display: inline-block; padding: 3px 11px; background: var(--accent-dim); border: 1px solid var(--accent); color: var(--accent); border-radius: 99px; font-size: 12px; font-weight: 600; }
+    .colour-display { display: flex; align-items: center; gap: 10px; }
+    .colour-swatch { width: 26px; height: 26px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.1); flex-shrink: 0; }
+    .colour-name { font-size: 14px; font-weight: 500; }
+    .colour-hex { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+
+    /* Debug */
+    .debug-section { margin-top: 16px; }
+    .debug-toggle { background: none; border: 1px solid var(--border); color: var(--muted); padding: 6px 11px; border-radius: 5px; font-size: 11px; cursor: pointer; display: flex; align-items: center; gap: 5px; }
+    .debug-toggle:hover { color: var(--text); }
+    .debug-arrow { transition: transform 0.2s; }
+    .debug-toggle.open .debug-arrow { transform: rotate(90deg); }
+    .debug-content { display: none; margin-top: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+    .debug-content.visible { display: block; }
+    .debug-block { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+    .debug-block:last-child { border-bottom: none; }
+    .debug-block-label { font-size: 10px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); margin-bottom: 7px; }
+    .debug-block pre { font-family: var(--mono); font-size: 11px; color: var(--accent); white-space: pre-wrap; word-break: break-word; line-height: 1.7; }
+    .log-stream { max-height: 180px; overflow-y: auto; font-family: var(--mono); font-size: 11px; line-height: 1.8; }
+    .log-line { color: var(--muted); }
+    .log-line.info { color: var(--text); }
+    .log-line.success { color: var(--green); }
+    .log-line.error { color: var(--red); }
+    .log-line.accent { color: var(--accent); }
+    .langsmith-note { font-size: 11px; color: var(--muted); margin-top: 8px; text-align: right; }
+    .langsmith-note a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <h1>VirtualWardrobe — Image Pipeline</h1>
+    <p>Upload a garment photo → get a clean studio product shot + metadata</p>
+  </header>
+
+  <div class="upload-zone" id="dropZone">
+    <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" />
+    <div class="up-icon">↑</div>
+    <div class="up-label">Drop image here or <span>click to browse</span></div>
+    <div class="up-hint">JPEG · PNG · WebP · max 10MB</div>
+  </div>
+
+  <div class="preview-row" id="previewRow">
+    <img class="preview-thumb" id="previewThumb" src="" alt="" />
+    <div class="preview-info">
+      <div class="preview-name" id="previewName"></div>
+      <div class="preview-size" id="previewSize"></div>
+    </div>
+    <button class="btn-clear" id="btnClear">✕ Remove</button>
+  </div>
+
+  <button class="btn-process" id="btnProcess" disabled>Process Image</button>
+
+  <div class="progress-section" id="progressSection">
+    <div class="section-label">Pipeline</div>
+    <div class="steps-list">
+      <div class="step-item" id="step-validateGarment">
+        <div class="step-dot"></div>
+        <div class="step-text">Validating image</div>
+        <div class="step-time" id="time-validateGarment"></div>
+      </div>
+      <div class="step-item" id="step-describeGarment">
+        <div class="step-dot"></div>
+        <div class="step-text">Analysing garment</div>
+        <div class="step-time" id="time-describeGarment"></div>
+      </div>
+      <div class="step-item" id="step-generateProductShot">
+        <div class="step-dot"></div>
+        <div class="step-text">Generating product shot</div>
+        <div class="step-time" id="time-generateProductShot"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="error-banner" id="errorBanner">
+    <div class="error-title">Pipeline stopped</div>
+    <div class="error-msg" id="errorMsg"></div>
+    <button class="btn-retry" id="btnRetry">↺ Try again</button>
+  </div>
+
+  <div class="result-section" id="resultSection">
+    <div class="divider"></div>
+    <div class="result-grid">
+      <div class="result-image-panel">
+        <img id="resultImage" src="" alt="Generated product shot" />
+        <div class="img-footer">
+          <span class="img-label">Generated product shot</span>
+          <a class="btn-download" id="btnDownload" download="product-shot.png">↓ Download</a>
+        </div>
+      </div>
+      <div class="result-meta">
+        <div class="meta-card">
+          <div class="meta-label">Category</div>
+          <span class="category-badge" id="resultCategory">—</span>
+        </div>
+        <div class="meta-card">
+          <div class="meta-label">Dominant colour</div>
+          <div class="colour-display">
+            <div class="colour-swatch" id="colourSwatch"></div>
+            <div>
+              <div class="colour-name" id="colourName">—</div>
+              <div class="colour-hex" id="colourHex">—</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="debug-section">
+      <button class="debug-toggle" id="debugToggle">
+        <span class="debug-arrow">›</span> Debug info
+      </button>
+      <div class="debug-content" id="debugContent">
+        <div class="debug-block">
+          <div class="debug-block-label">Description prompt → image generation</div>
+          <pre id="debugPrompt">—</pre>
+        </div>
+        <div class="debug-block">
+          <div class="debug-block-label">Pipeline event log</div>
+          <div class="log-stream" id="logStream"></div>
+        </div>
+        <div class="debug-block">
+          <div class="debug-block-label">Result JSON</div>
+          <pre id="debugJson">—</pre>
+        </div>
+      </div>
+      <div class="langsmith-note" id="langsmithNote" style="display:none">
+        Full trace → <a href="https://smith.langchain.com" target="_blank">LangSmith dashboard ↗</a>
+      </div>
+    </div>
+  </div>
+
+</div>
+<script>
+  let selectedFile = null;
+  let stepTimers = {};
+
+  const $ = (id) => document.getElementById(id);
+  const dropZone      = $("dropZone");
+  const fileInput     = $("fileInput");
+  const previewRow    = $("previewRow");
+  const previewThumb  = $("previewThumb");
+  const previewName   = $("previewName");
+  const previewSize   = $("previewSize");
+  const btnClear      = $("btnClear");
+  const btnProcess    = $("btnProcess");
+  const progressSection = $("progressSection");
+  const errorBanner   = $("errorBanner");
+  const errorMsg      = $("errorMsg");
+  const btnRetry      = $("btnRetry");
+  const resultSection = $("resultSection");
+  const resultImage   = $("resultImage");
+  const btnDownload   = $("btnDownload");
+  const resultCategory = $("resultCategory");
+  const colourSwatch  = $("colourSwatch");
+  const colourName    = $("colourName");
+  const colourHex     = $("colourHex");
+  const debugToggle   = $("debugToggle");
+  const debugContent  = $("debugContent");
+  const debugPrompt   = $("debugPrompt");
+  const debugJson     = $("debugJson");
+  const logStream     = $("logStream");
+
+  // ── File handling ────────────────────────────────────────────────────────
+  fileInput.addEventListener("change", (e) => { if (e.target.files[0]) setFile(e.target.files[0]); });
+  dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("drag-over"); });
+  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag-over"));
+  dropZone.addEventListener("drop", (e) => {
+    e.preventDefault(); dropZone.classList.remove("drag-over");
+    if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
+  });
+
+  function setFile(file) {
+    selectedFile = file;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      previewThumb.src = e.target.result;
+      previewName.textContent = file.name;
+      previewSize.textContent = fmtBytes(file.size);
+      previewRow.classList.add("visible");
+      btnProcess.disabled = false;
+    };
+    reader.readAsDataURL(file);
+    addLog("info", `Selected: ${file.name} (${fmtBytes(file.size)})`);
+  }
+
+  btnClear.addEventListener("click", () => {
+    selectedFile = null; fileInput.value = "";
+    previewRow.classList.remove("visible"); btnProcess.disabled = true;
+    addLog("info", "File cleared");
+  });
+
+  btnRetry.addEventListener("click", resetUI);
+
+  // ── Process ──────────────────────────────────────────────────────────────
+  btnProcess.addEventListener("click", () => { if (selectedFile) runPipeline(); });
+
+  async function runPipeline() {
+    resetProgressUI();
+    progressSection.classList.add("visible");
+    errorBanner.classList.remove("visible");
+    resultSection.classList.remove("visible");
+    btnProcess.disabled = true;
+    addLog("accent", "── Pipeline starting ──");
+
+    const formData = new FormData();
+    formData.append("image", selectedFile);
+
+    try {
+      const response = await fetch("/process", { method: "POST", body: formData });
+
+      if (!response.ok) {
+        const err = await response.json();
+        showError(err.error || "Upload failed."); return;
+      }
+
+      // Read the SSE stream manually from the fetch response body
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const chunks = buffer.split("\n\n");
+        buffer = chunks.pop();
+        for (const chunk of chunks) {
+          if (chunk.startsWith("data: ")) {
+            try { handleEvent(JSON.parse(chunk.slice(6))); }
+            catch (e) { addLog("error", `Parse error: ${e.message}`); }
+          }
+        }
+      }
+    } catch (err) {
+      showError("Connection failed. Is the server running?");
+      addLog("error", err.message);
+    }
+    btnProcess.disabled = false;
+  }
+
+  // ── Event handler ────────────────────────────────────────────────────────
+  const NEXT_STEP = { validateGarment: "describeGarment", describeGarment: "generateProductShot" };
+
+  function handleEvent(ev) {
+    addLog("info", `[${ev.type}]${ev.node ? " " + ev.node : ""}${ev.message ? " — " + ev.message : ""}`);
+
+    if (ev.type === "status" && ev.step === "start") activateStep("validateGarment");
+
+    if (ev.type === "step") {
+      const { node, output } = ev;
+      completeStep(node, !output.error);
+      if (output.error) { markErr(node); return; }
+      if (NEXT_STEP[node]) activateStep(NEXT_STEP[node]);
+      if (output.category)          addLog("success", `  category: ${output.category}`);
+      if (output.colour)            addLog("success", `  colour: ${output.colour.name} ${output.colour.hex}`);
+      if (output.descriptionPrompt) addLog("success", `  prompt: ${output.descriptionPrompt.length} chars`);
+      if (output.hasGeneratedImage) addLog("success", `  image generated ✓`);
+    }
+
+    if (ev.type === "result") showResult(ev);
+    if (ev.type === "error")  showError(ev.message);
+  }
+
+  // ── Step state ───────────────────────────────────────────────────────────
+  function activateStep(id) {
+    const el = $("step-" + id);
+    if (el) { el.classList.add("active"); stepTimers[id] = Date.now(); }
+  }
+  function completeStep(id) {
+    const el = $("step-" + id); if (!el) return;
+    el.classList.remove("active"); el.classList.add("done");
+    if (stepTimers[id]) {
+      const t = $("time-" + id);
+      if (t) t.textContent = ((Date.now() - stepTimers[id]) / 1000).toFixed(1) + "s";
+    }
+  }
+  function markErr(id) {
+    const el = $("step-" + id); if (!el) return;
+    el.classList.remove("active", "done"); el.classList.add("err");
+  }
+  function resetProgressUI() {
+    ["validateGarment","describeGarment","generateProductShot"].forEach((id) => {
+      const el = $("step-" + id); if (el) el.classList.remove("active","done","err");
+      const t = $("time-" + id); if (t) t.textContent = "";
+    });
+    stepTimers = {};
+  }
+
+  // ── Result ───────────────────────────────────────────────────────────────
+  function showResult(data) {
+    resultImage.src = data.generatedImage;
+    btnDownload.href = data.generatedImage;
+    resultCategory.textContent = data.category;
+    colourSwatch.style.background = data.colour.hex;
+    colourName.textContent = data.colour.name;
+    colourHex.textContent = data.colour.hex;
+    debugPrompt.textContent = data.descriptionPrompt;
+    debugJson.textContent = JSON.stringify({ category: data.category, colour: data.colour, descriptionPrompt: data.descriptionPrompt }, null, 2);
+    resultSection.classList.add("visible");
+    $("langsmithNote").style.display = "block";
+    addLog("accent", "── Complete ──");
+  }
+
+  function showError(msg) {
+    errorMsg.textContent = msg;
+    errorBanner.classList.add("visible");
+    addLog("error", msg);
+    btnProcess.disabled = false;
+  }
+
+  function resetUI() {
+    errorBanner.classList.remove("visible");
+    resultSection.classList.remove("visible");
+    progressSection.classList.remove("visible");
+    resetProgressUI(); logStream.innerHTML = "";
+    btnProcess.disabled = !selectedFile;
+  }
+
+  // ── Debug toggle ─────────────────────────────────────────────────────────
+  debugToggle.addEventListener("click", () => {
+    debugToggle.classList.toggle("open");
+    debugContent.classList.toggle("visible");
+  });
+
+  function addLog(type, msg) {
+    const el = document.createElement("div");
+    el.className = "log-line " + type;
+    const ts = new Date().toISOString().split("T")[1].slice(0, 12);
+    el.textContent = `[${ts}] ${msg}`;
+    logStream.appendChild(el);
+    logStream.scrollTop = logStream.scrollHeight;
+  }
+
+  function fmtBytes(b) {
+    if (b < 1024) return b + " B";
+    if (b < 1048576) return (b/1024).toFixed(1) + " KB";
+    return (b/1048576).toFixed(1) + " MB";
+  }
+</script>
+</body>
+</html>
