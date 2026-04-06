@@ -71,21 +71,30 @@
     .result-section { display: none; margin-top: 28px; }
     .result-section.visible { display: block; }
     .divider { height: 1px; background: var(--border); margin-bottom: 24px; }
-    .result-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    @media (max-width: 580px) { .result-grid { grid-template-columns: 1fr; } }
-    .result-image-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-    .result-image-panel img { width: 100%; display: block; background: #fff; }
-    .img-footer { padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; }
-    .img-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
-    .btn-download { padding: 5px 11px; background: none; border: 1px solid var(--accent); color: var(--accent); border-radius: 5px; font-size: 11px; cursor: pointer; text-decoration: none; }
-    .result-meta { display: flex; flex-direction: column; gap: 10px; }
-    .meta-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
-    .meta-label { font-size: 10px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); margin-bottom: 7px; }
+    .result-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+    @media (max-width: 600px) { .result-items { grid-template-columns: 1fr; } }
+    
+    .item-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; }
+    .item-image { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; background: #fff; }
+    .item-footer { padding: 14px 16px; border-top: 1px solid var(--border); }
+    .item-meta { display: flex; justify-content: space-between; align-items: start; gap: 10px; margin-bottom: 10px; }
+    .item-category { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
     .category-badge { display: inline-block; padding: 3px 11px; background: var(--accent-dim); border: 1px solid var(--accent); color: var(--accent); border-radius: 99px; font-size: 12px; font-weight: 600; }
-    .colour-display { display: flex; align-items: center; gap: 10px; }
-    .colour-swatch { width: 26px; height: 26px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.1); flex-shrink: 0; }
-    .colour-name { font-size: 14px; font-weight: 500; }
-    .colour-hex { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+    
+    .item-colour { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .colour-swatch { width: 20px; height: 20px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.1); flex-shrink: 0; }
+    .colour-info { font-size: 12px; }
+    .colour-name { font-weight: 500; }
+    .colour-hex { font-size: 10px; color: var(--muted); font-family: var(--mono); }
+    
+    .item-actions { display: flex; gap: 8px; }
+    .btn-download, .btn-regenerate { flex: 1; padding: 7px 11px; background: none; border: 1px solid var(--accent); color: var(--accent); border-radius: 5px; font-size: 11px; cursor: pointer; text-decoration: none; text-align: center; transition: opacity 0.15s; }
+    .btn-download:hover, .btn-regenerate:hover { opacity: 0.75; }
+    .btn-download { border-color: var(--accent); }
+    .btn-regenerate { border-color: var(--muted); color: var(--muted); }
+    .btn-regenerate:hover { border-color: var(--accent); color: var(--accent); }
+    .btn-regenerate.generating { opacity: 0.5; cursor: not-allowed; }
+
 
     /* Debug */
     .debug-section { margin-top: 16px; }
@@ -105,8 +114,6 @@
     .log-line.success { color: var(--green); }
     .log-line.error { color: var(--red); }
     .log-line.accent { color: var(--accent); }
-    .langsmith-note { font-size: 11px; color: var(--muted); margin-top: 8px; text-align: right; }
-    .langsmith-note a { color: var(--accent); text-decoration: none; }
   </style>
 </head>
 <body>
@@ -164,30 +171,8 @@
 
   <div class="result-section" id="resultSection">
     <div class="divider"></div>
-    <div class="result-grid">
-      <div class="result-image-panel">
-        <img id="resultImage" src="" alt="Generated product shot" />
-        <div class="img-footer">
-          <span class="img-label">Generated product shot</span>
-          <a class="btn-download" id="btnDownload" download="product-shot.png">↓ Download</a>
-        </div>
-      </div>
-      <div class="result-meta">
-        <div class="meta-card">
-          <div class="meta-label">Category</div>
-          <span class="category-badge" id="resultCategory">—</span>
-        </div>
-        <div class="meta-card">
-          <div class="meta-label">Dominant colour</div>
-          <div class="colour-display">
-            <div class="colour-swatch" id="colourSwatch"></div>
-            <div>
-              <div class="colour-name" id="colourName">—</div>
-              <div class="colour-hex" id="colourHex">—</div>
-            </div>
-          </div>
-        </div>
-      </div>
+    <div class="result-items" id="resultItems">
+      <!-- Item cards will be rendered here -->
     </div>
 
     <div class="debug-section">
@@ -195,10 +180,6 @@
         <span class="debug-arrow">›</span> Debug info
       </button>
       <div class="debug-content" id="debugContent">
-        <div class="debug-block">
-          <div class="debug-block-label">Description prompt → image generation</div>
-          <pre id="debugPrompt">—</pre>
-        </div>
         <div class="debug-block">
           <div class="debug-block-label">Pipeline event log</div>
           <div class="log-stream" id="logStream"></div>
@@ -208,9 +189,6 @@
           <pre id="debugJson">—</pre>
         </div>
       </div>
-      <div class="langsmith-note" id="langsmithNote" style="display:none">
-        Full trace → <a href="https://smith.langchain.com" target="_blank">LangSmith dashboard ↗</a>
-      </div>
     </div>
   </div>
 
@@ -218,6 +196,7 @@
 <script>
   let selectedFile = null;
   let stepTimers = {};
+  let lastResultData = null;
 
   const $ = (id) => document.getElementById(id);
   const dropZone      = $("dropZone");
@@ -233,15 +212,9 @@
   const errorMsg      = $("errorMsg");
   const btnRetry      = $("btnRetry");
   const resultSection = $("resultSection");
-  const resultImage   = $("resultImage");
-  const btnDownload   = $("btnDownload");
-  const resultCategory = $("resultCategory");
-  const colourSwatch  = $("colourSwatch");
-  const colourName    = $("colourName");
-  const colourHex     = $("colourHex");
+  const resultItems   = $("resultItems");
   const debugToggle   = $("debugToggle");
   const debugContent  = $("debugContent");
-  const debugPrompt   = $("debugPrompt");
   const debugJson     = $("debugJson");
   const logStream     = $("logStream");
 
@@ -332,13 +305,19 @@
     if (ev.type === "status" && ev.step === "start") activateStep("validateGarment");
 
     if (ev.type === "step") {
-      const { node, output } = ev;
-      completeStep(node, !output.error);
+      const { node, status, output = {}, itemIndex, itemTotal } = ev;
+      if (status === "active") {
+        activateStep(node);
+        if (itemIndex !== undefined && itemTotal) {
+          addLog("info", `  [item ${itemIndex + 1}/${itemTotal}]`);
+        }
+        return;
+      }
+
+      completeStep(node);
       if (output.error) { markErr(node); return; }
-      if (NEXT_STEP[node]) activateStep(NEXT_STEP[node]);
-      if (output.category)          addLog("success", `  category: ${output.category}`);
-      if (output.colour)            addLog("success", `  colour: ${output.colour.name} ${output.colour.hex}`);
-      if (output.descriptionPrompt) addLog("success", `  prompt: ${output.descriptionPrompt.length} chars`);
+      if (NEXT_STEP[node] && node !== "describeGarment") activateStep(NEXT_STEP[node]);
+      if (output.itemCount)         addLog("success", `  items detected: ${output.itemCount}`);
       if (output.hasGeneratedImage) addLog("success", `  image generated ✓`);
     }
 
@@ -373,17 +352,118 @@
 
   // ── Result ───────────────────────────────────────────────────────────────
   function showResult(data) {
-    resultImage.src = data.generatedImage;
-    btnDownload.href = data.generatedImage;
-    resultCategory.textContent = data.category;
-    colourSwatch.style.background = data.colour.hex;
-    colourName.textContent = data.colour.name;
-    colourHex.textContent = data.colour.hex;
-    debugPrompt.textContent = data.descriptionPrompt;
-    debugJson.textContent = JSON.stringify({ category: data.category, colour: data.colour, descriptionPrompt: data.descriptionPrompt }, null, 2);
+    resultItems.innerHTML = "";
+    
+    if (!data.items || data.items.length === 0) {
+      addLog("error", "No items returned");
+      return;
+    }
+
+    lastResultData = data;
+
+    data.items.forEach((item, idx) => {
+      const card = document.createElement("div");
+      card.className = "item-card";
+      card.innerHTML = `
+        <img class="item-image" src="${item.generatedImage}" alt="Product shot" />
+        <div class="item-footer">
+          <div class="item-meta">
+            <div>
+              <div class="item-category">Category</div>
+              <span class="category-badge">${item.category}</span>
+            </div>
+          </div>
+          
+          <div class="item-colour">
+            <div class="colour-swatch" style="background-color: ${item.colour.hex}"></div>
+            <div class="colour-info">
+              <div class="colour-name">${item.colour.name}</div>
+              <div class="colour-hex">${item.colour.hex}</div>
+            </div>
+          </div>
+          
+          <div class="item-actions">
+            <a class="btn-download" href="${item.generatedImage}" download="product-shot-${idx+1}.png">↓ Download</a>
+            <button class="btn-regenerate" data-index="${idx}">⟳ Regenerate</button>
+          </div>
+        </div>
+      `;
+      
+      resultItems.appendChild(card);
+      
+      // Attach regenerate handler
+      const btnRegen = card.querySelector(".btn-regenerate");
+      btnRegen.addEventListener("click", () => regenerateSingle(idx, item, btnRegen));
+    });
+
+    debugJson.textContent = JSON.stringify(data, null, 2);
     resultSection.classList.add("visible");
-    $("langsmithNote").style.display = "block";
     addLog("accent", "── Complete ──");
+  }
+
+  async function regenerateSingle(itemIndex, item, button) {
+    if (!selectedFile) return;
+
+    button.classList.add("generating");
+    button.disabled = true;
+    const originalText = button.textContent;
+    button.textContent = "Generating...";
+
+    try {
+      const formData = new FormData();
+      formData.append("image", selectedFile);
+      formData.append("descriptionPrompt", item.descriptionPrompt);
+      formData.append("category", item.category);  // Pass category for category-specific styling
+
+      const response = await fetch("/generate-single", { method: "POST", body: formData });
+
+      if (!response.ok) {
+        const err = await response.json();
+        addLog("error", `Regeneration failed: ${err.error}`);
+        return;
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const chunks = buffer.split("\n\n");
+        buffer = chunks.pop();
+        for (const chunk of chunks) {
+          if (chunk.startsWith("data: ")) {
+            try {
+              const ev = JSON.parse(chunk.slice(6));
+              if (ev.type === "result") {
+                // Update the card image
+                const card = button.closest(".item-card");
+                const img = card.querySelector(".item-image");
+                img.src = ev.generatedImage;
+                
+                const downloadBtn = card.querySelector(".btn-download");
+                downloadBtn.href = ev.generatedImage;
+                
+                addLog("success", `Item ${itemIndex + 1} regenerated ✓`);
+              }
+              if (ev.type === "error") {
+                addLog("error", `Regeneration error: ${ev.message}`);
+              }
+            } catch (e) {
+              // Parse error, ignore
+            }
+          }
+        }
+      }
+    } catch (err) {
+      addLog("error", `Regeneration failed: ${err.message}`);
+    } finally {
+      button.classList.remove("generating");
+      button.disabled = false;
+      button.textContent = originalText;
+    }
   }
 
   function showError(msg) {

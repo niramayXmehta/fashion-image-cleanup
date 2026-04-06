@@ -1,6 +1,6 @@
 // server.js
-// Express server — receives image uploads, runs LangGraph pipeline,
-// streams progress to frontend via Server-Sent Events (SSE).
+// Express server — receives image uploads, runs the processing pipeline,
+// and streams progress to frontend via Server-Sent Events (SSE).
 
 import express from "express";
 import multer from "multer";
@@ -19,11 +19,6 @@ if (missing.length) {
   console.error(`\n[SERVER] ERROR — missing required env vars: ${missing.join(", ")}`);
   console.error(`[SERVER] Copy .env.example to .env and fill in your keys.\n`);
   process.exit(1);
-}
-
-if (!process.env.LANGSMITH_API_KEY) {
-  console.warn("\n[SERVER] WARNING — LANGSMITH_API_KEY not set. Tracing disabled.");
-  console.warn("[SERVER] Get a free key at https://smith.langchain.com\n");
 }
 
 // ─── App setup ────────────────────────────────────────────────────────────────
@@ -96,11 +91,12 @@ app.post("/process", upload.single("image"), async (req, res) => {
       generateProductShot: "Generating product shot...",
     };
 
-    // Called by pipeline.js each time a LangGraph node completes
-    function onStep({ node, output }) {
-      log(`Node complete: ${node}`);
+    // Called by pipeline.js as each step starts and completes
+    function onStep({ node, status, output = {} }) {
+      log(`Pipeline step: ${node}`, { status });
       sendEvent("step", {
         node,
+        status,
         label: stepLabels[node] || node,
         output: {
           isValid:           output.isValid,
@@ -123,12 +119,14 @@ app.post("/process", upload.single("image"), async (req, res) => {
       return;
     }
 
-    log("Sending final result");
+    log("Sending final result with items", { itemCount: finalState.items.length });
     sendEvent("result", {
-      category:          finalState.category,
-      colour:            finalState.colour,
-      descriptionPrompt: finalState.descriptionPrompt,
-      generatedImage:    `data:${finalState.generatedImageMime};base64,${finalState.generatedImageBase64}`,
+      items: finalState.items.map((item) => ({
+        category: item.category,
+        colour: item.colour,
+        descriptionPrompt: item.descriptionPrompt,
+        generatedImage: `data:${item.generatedImageMime};base64,${item.generatedImageBase64}`,
+      })),
     });
 
     sendEvent("status", { message: "Complete", step: "done" });
@@ -137,6 +135,64 @@ app.post("/process", upload.single("image"), async (req, res) => {
   } catch (err) {
     log("Unhandled error", { name: err.name, message: err.message });
     sendEvent("error", { message: err.userMessage || "Something went wrong. Please try again." });
+    res.end();
+  }
+});
+
+// ─── POST /generate-single ────────────────────────────────────────────────────
+// Accepts original image + description prompt, generates a single product shot.
+// Used by frontend when user clicks "Generate" on a specific item card.
+
+app.post("/generate-single", upload.single("image"), async (req, res) => {
+  log("POST /generate-single received");
+
+  if (!req.file) {
+    return res.status(400).json({ error: "No image uploaded." });
+  }
+
+  const { descriptionPrompt, category } = req.body;
+  if (!descriptionPrompt) {
+    return res.status(400).json({ error: "Missing descriptionPrompt." });
+  }
+
+  log("Single generation request", {
+    originalName: req.file.originalname,
+    mimeType: req.file.mimetype,
+    promptLength: descriptionPrompt.length,
+    category: category || "DEFAULT",
+  });
+
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders();
+
+  function sendEvent(type, payload) {
+    const data = JSON.stringify({ type, ...payload });
+    res.write(`data: ${data}\n\n`);
+  }
+
+  try {
+    const imageBase64 = req.file.buffer.toString("base64");
+    const mimeType = req.file.mimetype;
+
+    sendEvent("status", { message: "Generating product shot", step: "start" });
+
+    const { generateProductShot } = await import("./pipeline.js");
+    const generated = await generateProductShot(descriptionPrompt, imageBase64, mimeType, category || "DEFAULT");
+
+    log("Single generation complete");
+    sendEvent("result", {
+      generatedImage: `data:${generated.generatedImageMime};base64,${generated.generatedImageBase64}`,
+    });
+
+    sendEvent("status", { message: "Complete", step: "done" });
+    res.end();
+
+  } catch (err) {
+    log("Single generation error", { message: err.message });
+    sendEvent("error", { message: err.userMessage || "Image generation failed. Please try again." });
     res.end();
   }
 });
@@ -152,6 +208,5 @@ app.use((err, req, res, next) => {
 app.listen(PORT, () => {
   console.log(`\n[SERVER] ─────────────────────────────────────`);
   console.log(`[SERVER] Running at http://localhost:${PORT}`);
-  console.log(`[SERVER] LangSmith: ${process.env.LANGSMITH_API_KEY ? "ENABLED ✓" : "DISABLED — set LANGSMITH_API_KEY"}`);
   console.log(`[SERVER] ─────────────────────────────────────\n`);
 });

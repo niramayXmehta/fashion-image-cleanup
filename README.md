@@ -2,7 +2,7 @@
 
 ## What this project is
 
-A standalone web app (intentionally decoupled from the main VirtualWardrobe mobile app) that takes a messy photo of a garment and returns a clean, studio-quality product shot plus structured metadata (category, colour). Built primarily as a learning vehicle for LangChain/LangGraph concepts before integrating into the main app.
+A standalone web app (intentionally decoupled from the main VirtualWardrobe mobile app) that takes a messy photo of a garment and returns a clean, studio-quality product shot plus structured metadata (category, colour).
 
 ---
 
@@ -24,9 +24,8 @@ Next steps:
 
 A standalone Express.js app with:
 - Image upload UI (drag + drop or browse)
-- LangGraph pipeline: validate → describe → generate
+- Three-step processing pipeline: validate → describe → generate
 - Live progress streamed to UI via Server-Sent Events (SSE)
-- Full LangSmith tracing (every node input/output, token count, latency)
 - Heavy logging: console logs on server side + live step messages in UI
 - Debug panel in UI showing raw prompts sent to generation model
 - Clean generated product shot as output
@@ -41,7 +40,7 @@ A standalone Express.js app with:
 
 ## Why this is decoupled from the main app
 
-The goal is to understand LangGraph properly in isolation before wiring it into a production app. Debugging four things simultaneously (LangGraph + Gemini + SSE + Express) is fine. Debugging those four things inside a React Native mobile app backend is not.
+The goal is to validate the image-processing flow in isolation before wiring it into a production app. Debugging Gemini + SSE + Express here is much simpler than doing it inside a React Native mobile app backend.
 
 ---
 
@@ -50,7 +49,7 @@ The goal is to understand LangGraph properly in isolation before wiring it into 
 ```
 /
 ├── server.js            Express server, SSE endpoint, calls pipeline
-├── pipeline.js          LangGraph graph — nodes: validate → describe → generate
+├── pipeline.js          Plain async pipeline — validate → describe → generate
 ├── public/
 │   └── index.html       Full UI — upload, progress, result panel, debug panel
 ├── .env                 API keys (never committed)
@@ -67,11 +66,8 @@ The goal is to understand LangGraph properly in isolation before wiring it into 
 |---|---|---|
 | Server | Express.js | Simple, familiar from main app |
 | File upload | Multer | Handles multipart/form-data |
-| Pipeline orchestration | LangGraph | Learn graph-based LLM pipelines |
-| Tracing | LangSmith | Full trace dashboard per run |
 | Vision + description | Gemini 2.5 Flash | Best vision quality for clothing |
 | Image generation | Gemini 2.5 Flash Image | Clean product shot generation |
-| LLM abstraction | LangChain | Provider-agnostic, swap models with one line |
 | Streaming | Server-Sent Events (SSE) | Push node progress to frontend live |
 | Frontend | Single index.html | No framework, pure learning focus |
 
@@ -82,8 +78,6 @@ The goal is to understand LangGraph properly in isolation before wiring it into 
 ```bash
 # .env
 GEMINI_API_KEY=        # Google AI Studio — gemini-2.5-flash + image generation
-LANGSMITH_API_KEY=     # LangSmith tracing dashboard
-LANGSMITH_PROJECT=     # e.g. "virtual-wardrobe-pipeline"
 PORT=3000
 ```
 
@@ -105,7 +99,7 @@ User uploads image
 [Node 2: describeGarment]
   - Gemini 2.5 Flash vision call
   - Extracts: category (TOP/BOTTOM/FOOTWEAR/ACCESSORY), colour (hex + name), description prompt
-  - Returns structured JSON (enforced by LangChain output parser)
+  - Returns structured JSON
   - Description prompt is what gets passed to image generation
        ↓
 [Node 3: generateProductShot]
@@ -126,33 +120,6 @@ Each node emits an SSE event when it starts and when it completes. Frontend upda
 
 ---
 
-## LangGraph concepts you will learn here
-
-| Concept | Where it appears |
-|---|---|
-| `StateGraph` | The overall pipeline definition in pipeline.js |
-| Typed state | The shared state object passed between nodes |
-| Nodes | Each processing step (validate, describe, generate, format) |
-| Edges | The connections between nodes |
-| Conditional edges | The validate → (error OR continue) branching |
-| `.compile()` | Compiling the graph before running |
-| `stream()` | Streaming node events for SSE |
-| LangSmith tracing | Automatic when env vars are set |
-
----
-
-## LangChain concepts you will learn here
-
-| Concept | Where it appears |
-|---|---|
-| `ChatGoogleGenerativeAI` | Model wrapper — swap for Ollama with one line |
-| `PromptTemplate` | Structured prompt building |
-| `JsonOutputParser` | Enforces structured JSON from model |
-| `RunnableSequence` | Used inside individual nodes |
-| Provider abstraction | Same chain code works with any model |
-
----
-
 ## The UX flow
 
 1. User sees upload screen — drag + drop or click to browse
@@ -168,7 +135,6 @@ Each node emits an SSE event when it starts and when it completes. Frontend upda
    - Download button
 5. Debug panel (collapsible):
    - Raw description prompt sent to generation model
-   - LangSmith trace link for this run
    - Full console log output visible in browser
 6. Error state (if not a garment):
    - Clear human-readable message
@@ -202,7 +168,6 @@ The current manual flow requires users to enter category, colour, brand manually
 |---|---|
 | No brand detection | Unreliable for clothing without visible logos. Removed from scope. |
 | Gemini over GPT-4o | Better vision quality for clothing specifically, image generation in same API |
-| LangGraph over plain chain | Learning goal — also better traceability per node |
 | SSE over WebSockets | Simpler for one-way server → client streaming, no extra library |
 | Express over pure HTML file | API keys must stay server-side, never exposed to client |
 | Standalone app, not integrated | Learn the concepts in isolation before adding complexity |
@@ -216,7 +181,7 @@ The current manual flow requires users to enter category, colour, brand manually
 |---|---|---|
 | Ollama fallback? | Gemini only | Ollama only useful for text steps — Gemini 2.5 Flash covers those already |
 | Image generation model | Gemini 2.5 Flash Image | User confirmed — the image gen variant |
-| Comments in pipeline.js? | Yes, not excessive | Learning goal, comments on LangGraph concepts only |
+| Comments in pipeline.js? | Yes, not excessive | Keep the flow readable without overexplaining |
 
 ---
 
